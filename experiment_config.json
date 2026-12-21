@@ -1,0 +1,21 @@
+{
+  "preview_seconds": 60,
+  "view_radius_px": 70,
+  "move_speed_px_s": 180,
+  "plans": [
+    {
+      "image": "assets/evac_plan.jpeg",
+      "start": [0.541, 0.650],
+      "exits": [
+        [0.542, 0.314],
+        [0.523, 0.731]
+      ],
+      "bounds": [0.245, 0.260, 0.965, 0.800],
+      "exit_radius_px": 80,
+      "start_clear_px": 18,
+      "collision_radius_px": 5,
+      "dark_threshold": 75,
+      "walkable_mask": null
+    }
+  ]
+}

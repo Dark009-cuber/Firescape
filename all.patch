@@ -1,0 +1,126 @@
+--- a/simple.py
++++ b/simple.py
+@@ -30,8 +30,7 @@
+     if pos is None:
+         return None
+ 
+-    screen.fill("white")
+-    screen.blit(picture, picture.get_rect(center=(x, y)))
++    screen.blit(background, (0, 0))
+     if mode == 1:
+         mask.fill("black")
+         pg.draw.circle(mask, (0, 0, 0, 0), pos, 50)
+@@ -60,6 +59,8 @@
+     start = pg.time.get_ticks()
+     if eye is not None and marker:
+         check(eye.sendMessage(marker))
++        if stimulus is picture:
++            check(eye.sendMessage(f"!V IMGLOAD CENTER {overlay.name} {x} {y}"))
+     while ms is None or pg.time.get_ticks() - start < ms:
+         event = pg.event.wait(10)
+         if event.type == pg.QUIT:
+@@ -85,6 +86,18 @@
+     show(instruction)
+ 
+     if eye is not None:
++        # Стандартная мишень EyeLink. После выхода в Setup повторяем проверку.
++        while True:
++            result = eye.doDriftCorrect(x, y, 1, 1)
++            if result != pylink.ESC_KEY:
++                check(result)
++                break
++        eye.setOfflineMode()
++
++        # Передаём фон на Host PC после коррекции, до начала записи.
++        check(eye.sendCommand("clear_screen 0"))
++        check(eye.imageBackdrop(str(overlay), 0, 0, w, h, 0, 0, pylink.BX_AVERAGE))
++
+         check(eye.sendMessage("TRIALID 1"))
+         check(eye.startRecording(1, 1, 1, 0))  # Сэмплы и события в EDF.
+ 
+@@ -93,7 +106,6 @@
+             pg.time.wait(100)
+             check(eye.isRecording())
+ 
+-        show(cross, 1000, "FIXATION_ON")  # 2. Крест.
+         show(picture, 30000, "SYNCTIME")   # 3. Картина.
+         show(None, 0, "blank_screen")     # 4. Белый экран.
+ 
+@@ -116,14 +128,11 @@
+         check(eye.sendCommand("file_sample_data = LEFT,RIGHT,GAZE,AREA,STATUS"))
+         check(eye.sendCommand("file_event_filter = LEFT,RIGHT,FIXATION,SACCADE,BLINK,MESSAGE"))
+ 
+-        # Калибровка и проверка дрейфа перед инструкцией.
++        # Калибровка перед инструкцией.
+         check(eye.sendCommand("calibration_type = HV9"))
+         graphics = CalibrationGraphics(eye, screen)
+         pylink.openGraphicsEx(graphics)
+         eye.doTrackerSetup()
+-        check(eye.doDriftCorrect(x, y, 1, 0))
+-        eye.setOfflineMode()
+-
+         trial()
+         check(eye.sendMessage("TRIAL_RESULT 0"))
+     finally:
+@@ -173,14 +182,13 @@
+     font = pg.font.SysFont("arial,dejavusans,liberationsans", 28)
+     text = "Рассмотрите картину. Для начала нажмите пробел."
+     instruction = font.render(text, True, "black")
+-    cross = pg.Surface((29, 29))
+-    cross.fill("white")
+-    pg.draw.line(cross, "black", (0, 14), (28, 14), 3)
+-    pg.draw.line(cross, "black", (14, 0), (14, 28), 3)
+-
+     image = pg.image.load(str(ROOT / "assets" / "repin.png"))
+     size = image.get_rect().fit(screen.get_rect()).size if name else (512, 493)
+     picture = pg.transform.smoothscale(image, size)
++    # Data Viewer использует тот же фон, что и эксперимент, до наложения маски.
++    background = pg.Surface((w, h))
++    background.fill("white")
++    background.blit(picture, picture.get_rect(center=(x, y)))
+ 
+     if name is None:
+         # Обычный режим: показать пробу без подключения к EyeLink.
+@@ -203,6 +211,8 @@
+             else:
+                 raise SystemExit("Этот EDF уже есть. Выберите новый ID.")
+ 
++        overlay = edf.with_suffix(".png")
++        pg.image.save(background, str(overlay))
+         eye = pylink.EyeLink(HOST)
+         if eye.isConnected() != 1:
+             raise RuntimeError("Нет подключения к EyeLink")
+--- a/fake_pylink.py
++++ b/fake_pylink.py
+@@ -1,6 +1,10 @@
+ # fake_pylink.py
+ from pathlib import Path
+ import pygame as pg
++
++BX_AVERAGE = 0
++ESC_KEY = 27
++
+ class MouseSample:
+     def __init__(self, pos):
+         self.pos = pos
+@@ -42,6 +46,13 @@
+ 
+     def doDriftCorrect(self, *args):
+         print("[MOCK] drift correction skipped")
++        return 0
++
++    def imageBackdrop(self, filename, xs, ys, width, height, xd, yd, options):
++        image = pg.image.load(filename)
++        if image.get_size() != (width, height) or self.recording:
++            return -1
++        print(f"[MOCK] Host backdrop: {Path(filename).name} {width}x{height}")
+         return 0
+ 
+     def startRecording(self, *args):
+@@ -88,4 +99,4 @@
+ 
+ class CalibrationGraphics:
+     def __init__(self, eye, screen):
+-        pass
+\ No newline at end of file
++        pass
