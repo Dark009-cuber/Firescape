@@ -46,12 +46,21 @@ class Plan:
         self.rect = self.image.get_rect(center=(sw // 2, sh // 2))
 
         self.start = tuple(config["start"])
-        self.exits = [tuple(point) for point in config["exits"]]
+        # Each exit has a room rectangle and a narrow doorway rectangle.
+        # The participant must cross the doorway before the room can finish.
+        self.exit_rooms = config.get("exit_rooms", [])
+        # Legacy goal formats are retained as fallbacks for older configs.
+        self.exit_zones = [tuple(zone) for zone in config.get("exit_zones", [])]
+        self.exits = [tuple(point) for point in config.get("exits", [])]
+        self.pending_exit = None
         self.bounds = tuple(config.get("bounds", [0.0, 0.0, 1.0, 1.0]))
         self.start_clear_px = float(config.get("start_clear_px", 18))
         self.exit_radius_px = float(config.get("exit_radius_px", 80))
         self.collision_radius = float(config.get("collision_radius_px", 5))
         self.dark_threshold = int(config.get("dark_threshold", 75))
+        self.red_exclusion_radius_px = int(config.get("red_exclusion_radius_px", 20))
+        self._red_grid_step = 2
+        self._red_exclusion = self._build_red_exclusion()
 
         mask_name = config.get("walkable_mask")
         self.walkable_mask = None
@@ -63,6 +72,40 @@ class Plan:
             if mask.get_size() != self.source.get_size():
                 mask = pg.transform.smoothscale(mask, self.source.get_size())
             self.walkable_mask = mask
+
+    def _build_red_exclusion(self):
+        """Precompute red-sign areas (plus a small halo) as non-colliding.
+
+        The map contains red emergency-symbol boxes. Dilating detected red
+        pixels also exempts their dark/black icon strokes and outlines.
+        """
+        step = self._red_grid_step
+        grid_w = (self.source_w + step - 1) // step
+        grid_h = (self.source_h + step - 1) // step
+        grid = [bytearray(grid_w) for _ in range(grid_h)]
+        radius = max(0, math.ceil(self.red_exclusion_radius_px / step))
+
+        for gy in range(grid_h):
+            sy = min(self.source_h - 1, gy * step)
+            for gx in range(grid_w):
+                sx = min(self.source_w - 1, gx * step)
+                color = self.source.get_at((sx, sy))
+                is_red = color.r >= 100 and color.r > color.g * 1.35 and color.r > color.b * 1.35
+                if not is_red:
+                    continue
+                y0 = max(0, gy - radius)
+                y1 = min(grid_h, gy + radius + 1)
+                x0 = max(0, gx - radius)
+                x1 = min(grid_w, gx + radius + 1)
+                fill = bytes([1]) * (x1 - x0)
+                for row_index in range(y0, y1):
+                    grid[row_index][x0:x1] = fill
+        return grid
+
+    def _is_red_symbol_area(self, ix, iy):
+        gx = min(len(self._red_exclusion[0]) - 1, max(0, ix // self._red_grid_step))
+        gy = min(len(self._red_exclusion) - 1, max(0, iy // self._red_grid_step))
+        return bool(self._red_exclusion[gy][gx])
 
     def source_to_screen(self, point):
         u, v = point
@@ -77,9 +120,67 @@ class Plan:
         iy = min(self.source_h - 1, max(0, int(sy * (self.source_h - 1))))
         return sx, sy, ix, iy
 
+    @staticmethod
+    def _inside_rect(u, v, rect):
+        left, top, right, bottom = rect
+        return left <= u <= right and top <= v <= bottom
+
+    def update_exit_entry(self, pos):
+        """Arm an exit only while passing through its configured doorway."""
+        u, v, _, _ = self.screen_to_source(pos)
+        for index, exit_room in enumerate(self.exit_rooms, start=1):
+            if self._inside_rect(u, v, exit_room["doorway"]):
+                self.pending_exit = index
+                return
+            if (self.pending_exit == index and
+                    self._inside_rect(u, v, exit_room["room"])):
+                # Keep the doorway entry armed while moving inside the room.
+                return
+        # If the participant backs out of the doorway/room, they must enter
+        # through the doorway again rather than walking around the wall.
+        self.pending_exit = None
+
+    def exit_at(self, pos):
+        """Return the exit number only after doorway entry and room entry."""
+        u, v, ix, iy = self.screen_to_source(pos)
+        for index, exit_room in enumerate(self.exit_rooms, start=1):
+            if (self.pending_exit == index and
+                    self._inside_rect(u, v, exit_room["room"]) and
+                    not self._inside_rect(u, v, exit_room["doorway"])):
+                return index
+        # Backward-compatible formats for older configs.
+        for index, (left, top, right, bottom) in enumerate(self.exit_zones, start=1):
+            if left <= u <= right and top <= v <= bottom:
+                return index
+        for index, (goal_u, goal_v) in enumerate(self.exits, start=1):
+            gx = goal_u * (self.source_w - 1)
+            gy = goal_v * (self.source_h - 1)
+            if math.hypot(ix - gx, iy - gy) <= self.exit_radius_px:
+                return index
+        return None
+
     def is_walkable(self, pos):
         # Keep the avatar inside the configured floor-plan rectangle, and test
         # the centre plus several points around its small collision radius.
+        center_u, center_v, _, _ = self.screen_to_source(pos)
+        left, top, right, bottom = self.bounds
+        if not (left <= center_u <= right and top <= center_v <= bottom):
+            return False
+
+        # A doorway is a deliberate opening through the wall. After crossing
+        # it, collision is disabled within the final room (e.g. stairs do not
+        # block the participant), but the room only counts as success if the
+        # participant entered through that doorway.
+        for index, exit_room in enumerate(self.exit_rooms, start=1):
+            if self._inside_rect(center_u, center_v, exit_room["doorway"]):
+                return True
+            if (self.pending_exit == index and
+                    self._inside_rect(center_u, center_v, exit_room["room"])):
+                return True
+
+        if self.exit_at(pos) is not None:
+            return True
+
         r = self.collision_radius
         offsets = [(0, 0), (r, 0), (-r, 0), (0, r), (0, -r),
                    (r * .7, r * .7), (r * .7, -r * .7),
@@ -99,6 +200,11 @@ class Plan:
             # The start marker is printed as a black dot on the map. Treat a
             # small area around it as floor so it does not trap the avatar.
             if math.hypot(ix - start_x, iy - start_y) <= self.start_clear_px:
+                continue
+
+            # Red emergency signs (including their dark icon and outline) are
+            # annotations, not walls, so they never block movement.
+            if self._is_red_symbol_area(ix, iy):
                 continue
 
             if self.walkable_mask is not None:
@@ -164,15 +270,24 @@ def wait_for_space(title, subtitle="Нажмите пробел, чтобы пр
 
 
 def show_preview(plan, seconds):
-    """Show the complete plan for the requested preview period."""
+    """Show the complete plan until Space is pressed or the timer expires.
+
+    Returns (elapsed_seconds, ended_early).
+    """
     start = time.perf_counter()
     clock = pg.time.Clock()
+    ended_early = False
     while time.perf_counter() - start < seconds:
-        handle_quit_events(pg.event.get())
+        events = pg.event.get()
+        handle_quit_events(events)
+        if any(event.type == pg.KEYDOWN and event.key == pg.K_SPACE for event in events):
+            ended_early = True
+            break
         screen.fill("#111111")
         screen.blit(plan.image, plan.rect)
         pg.display.flip()
         clock.tick(60)
+    return time.perf_counter() - start, ended_early
 
 
 def draw_navigation_frame(plan, player, radius):
@@ -190,7 +305,6 @@ def draw_navigation_frame(plan, player, radius):
 
 def run_navigation(plan, radius, speed, plan_index):
     player = plan.clear_of_walls(plan.source_to_screen(plan.start))
-    goal_radius = plan.exit_radius_px * plan.rect.width / plan.source_w
     clock = pg.time.Clock()
     last_message = 0.0
     start_time = time.perf_counter()
@@ -209,9 +323,11 @@ def run_navigation(plan, radius, speed, plan_index):
             candidate_x = (player[0] + dx * speed * dt, player[1])
             if plan.is_walkable(candidate_x):
                 player = candidate_x
+                plan.update_exit_entry(player)
             candidate_y = (player[0], player[1] + dy * speed * dt)
             if plan.is_walkable(candidate_y):
                 player = candidate_y
+                plan.update_exit_entry(player)
 
         draw_navigation_frame(plan, player, radius)
         source_u, source_v, source_x, source_y = plan.screen_to_source(player)
@@ -223,22 +339,20 @@ def run_navigation(plan, radius, speed, plan_index):
             check(eye.sendMessage(f"NAV_POS {source_x} {source_y}"))
             last_message = now
 
-        for index, exit_point in enumerate(plan.exits, start=1):
-            target_x = exit_point[0] * (plan.source_w - 1)
-            target_y = exit_point[1] * (plan.source_h - 1)
-            if math.hypot(source_x - target_x, source_y - target_y) <= goal_radius:
-                elapsed = time.perf_counter() - start_time
-                if eye is not None:
-                    check(eye.sendMessage(f"EXIT_REACHED {index}"))
-                    check(eye.sendMessage(f"NAVIGATION_TIME {elapsed:.3f}"))
-                return index, elapsed
+        goal_number = plan.exit_at(player)
+        if goal_number is not None:
+            elapsed = time.perf_counter() - start_time
+            if eye is not None:
+                check(eye.sendMessage(f"EXIT_REACHED {goal_number}"))
+                check(eye.sendMessage(f"NAVIGATION_TIME {elapsed:.3f}"))
+            return goal_number, elapsed
 
 
 def run_plan(plan, index, count, preview_seconds, radius, speed):
     label = plan.path.stem
     wait_for_space(
         f"Карта {index}/{count}: {label}\n"
-        "Сначала осмотрите план целиком. После этого двигайтесь WASD.",
+        "Осмотрите план; пробел завершает осмотр раньше 60 секунд. Затем WASD.",
         "ESC — завершить эксперимент",
     )
 
@@ -252,8 +366,11 @@ def run_plan(plan, index, count, preview_seconds, radius, speed):
 
     recording_started = eye is not None
     try:
-        show_preview(plan, preview_seconds)
+        preview_elapsed, ended_early = show_preview(plan, preview_seconds)
         if eye is not None:
+            marker = "PREVIEW_ENDED_BY_SPACE" if ended_early else "PREVIEW_TIMEOUT"
+            check(eye.sendMessage(marker))
+            check(eye.sendMessage(f"PREVIEW_TIME {preview_elapsed:.3f}"))
             check(eye.sendMessage("NAVIGATION_ON"))
         goal_number, elapsed = run_navigation(plan, radius, speed, index)
         if eye is not None:
@@ -310,11 +427,11 @@ def load_config():
     if not config.get("plans"):
         raise ValueError("В experiment_config.json должен быть хотя бы один план в поле plans")
     for item in config["plans"]:
-        for key in ("image", "start", "exits"):
+        for key in ("image", "start"):
             if key not in item:
                 raise ValueError(f"В записи плана отсутствует обязательное поле {key!r}: {item}")
-        if not item["exits"]:
-            raise ValueError(f"Для плана {item['image']} нужно указать хотя бы один выход")
+        if not item.get("exit_rooms") and not item.get("exit_zones") and not item.get("exits"):
+            raise ValueError(f"Для плана {item['image']} задайте exit_rooms, exit_zones или exits")
     return config
 
 

@@ -74,10 +74,10 @@
      image = pg.image.load(str(ROOT / "assets" / "repin.png"))
      size = image.get_rect().fit(screen.get_rect()).size if name else (512, 493)
      picture = pg.transform.smoothscale(image, size)
-+    # Data Viewer использует тот же фон, что и эксперимент, до наложения маски.
-+    background = pg.Surface((w, h))
-+    background.fill("white")
-+    background.blit(picture, picture.get_rect(center=(x, y)))
+     # Data Viewer использует тот же фон, что и эксперимент, до наложения маски.
+     background = pg.Surface((w, h))
+     background.fill("white")
+     background.blit(picture, picture.get_rect(center=(x, y)))
  
      if name is None:
          # Обычный режим: показать пробу без подключения к EyeLink.
@@ -85,8 +85,8 @@
              else:
                  raise SystemExit("Этот EDF уже есть. Выберите новый ID.")
  
-+        overlay = edf.with_suffix(".png")
-+        pg.image.save(background, str(overlay))
+         overlay = edf.with_suffix(".png")
+         pg.image.save(background, str(overlay))
          eye = pylink.EyeLink(HOST)
          if eye.isConnected() != 1:
              raise RuntimeError("Нет подключения к EyeLink")
@@ -109,11 +109,11 @@
          print("[MOCK] drift correction skipped")
 +        return 0
 +
-+    def imageBackdrop(self, filename, xs, ys, width, height, xd, yd, options):
-+        image = pg.image.load(filename)
-+        if image.get_size() != (width, height) or self.recording:
-+            return -1
-+        print(f"[MOCK] Host backdrop: {Path(filename).name} {width}x{height}")
+     def imageBackdrop(self, filename, xs, ys, width, height, xd, yd, options):
+         image = pg.image.load(filename)
+         if image.get_size() != (width, height) or self.recording:
+             return -1
+         print(f"[MOCK] Host backdrop: {Path(filename).name} {width}x{height}")
          return 0
  
      def startRecording(self, *args):

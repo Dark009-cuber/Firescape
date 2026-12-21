@@ -1,20 +1,27 @@
 {
   "preview_seconds": 60,
   "view_radius_px": 70,
-  "move_speed_px_s": 180,
+  "move_speed_px_s": 100,
   "plans": [
     {
       "image": "assets/evac_plan.jpeg",
+      "navigation_image": "assets/evac_plan_blind.jpeg",
       "start": [0.541, 0.650],
-      "exits": [
-        [0.542, 0.314],
-        [0.523, 0.731]
+      "exit_zones": [
+        [0.488, 0.290, 0.559, 0.371],
+        [0.513, 0.735, 0.530, 0.765]
+      ],
+      "collision_exempt_zones": [
+        [0.466, 0.364, 0.497, 0.425]
+      ],
+      "forced_wall_zones": [
+        [0.561, 0.700, 0.568, 0.773]
       ],
       "bounds": [0.245, 0.260, 0.965, 0.800],
-      "exit_radius_px": 80,
       "start_clear_px": 18,
       "collision_radius_px": 5,
       "dark_threshold": 75,
+      "red_exclusion_radius_px": 4,
       "walkable_mask": null
     }
   ]
