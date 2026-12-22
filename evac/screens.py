@@ -4,7 +4,7 @@ import time
 import pygame as pg
 
 from evac.config import check
-from evac.recording import start_trial_recording, stop_trial_recording
+from evac.recording import drift_correct, start_trial_recording, stop_trial_recording
 
 
 def handle_quit_events(events):
@@ -148,6 +148,7 @@ def run_plan(session, plan, index, count, preview_seconds, radius, speed):
         "Нажмите пробел, чтобы продолжить",
     )
 
+    drift_correct(session)
     start_trial_recording(session, plan, index, "FULL_MAP_PREVIEW_ON")
     try:
         preview_elapsed, ended_early = show_preview(session, plan, preview_seconds)

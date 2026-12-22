@@ -30,6 +30,21 @@ def set_host_backdrop(session, plan, index):
     session.pylink.msecDelay(250)
 
 
+def drift_correct(session):
+    """Standard EyeLink drift check at screen center. Esc returns to Setup, then retry."""
+    if session.eye is None:
+        return
+    screen = session.screen
+    while True:
+        result = session.eye.doDriftCorrect(
+            screen.get_width() // 2, screen.get_height() // 2, 1, 1
+        )
+        if result != getattr(session.pylink, "ESC_KEY", 27):
+            check(result)
+            break
+    session.eye.setOfflineMode()
+
+
 def start_trial_recording(session, plan, index, marker):
     if session.eye is None:
         return
@@ -63,9 +78,6 @@ def record_experiment(session, edf, plans, config):
         graphics = session.CalibrationGraphics(eye, screen)
         session.pylink.openGraphicsEx(graphics)
         eye.doTrackerSetup()
-        result = eye.doDriftCorrect(screen.get_width() // 2, screen.get_height() // 2, 1, 1)
-        if result != getattr(session.pylink, "ESC_KEY", 27):
-            check(result)
         eye.setOfflineMode()
 
         from evac.screens import run_plan, show_thanks
