@@ -172,6 +172,22 @@ def _start_drift_mode(session, x, y):
         eye.waitForBlockStart(100, 1, 0)
 
 
+def _leave_tracker_mode(session):
+    """Return the tracker to idle and wait until the mode switch finishes."""
+    eye = session.eye
+    eye.setOfflineMode()
+    if hasattr(eye, "waitForModeReady"):
+        eye.waitForModeReady(500)
+    if session.pylink is not None and hasattr(session.pylink, "msecDelay"):
+        session.pylink.msecDelay(50)
+    else:
+        pg.time.wait(50)
+
+
+def _apply_drift_correct(session):
+    check(session.eye.applyDriftCorrect())
+
+
 def _accept_fixation(session):
     eye = session.eye
     if hasattr(eye, "acceptTrigger"):
@@ -206,7 +222,7 @@ def _live_plus_check(session):
     while True:
         escape, _ = _poll_plus_events()
         if escape:
-            session.eye.setOfflineMode()
+            _leave_tracker_mode(session)
             return "escape", None
         _draw_plus(session)
         now = time.perf_counter()
@@ -218,21 +234,23 @@ def _live_plus_check(session):
             samples = [item for item in samples if now - item[0] <= 1.0]
         elapsed = now - start
         if elapsed >= DRIFT_TIMEOUT_SECONDS:
-            session.eye.setOfflineMode()
+            _leave_tracker_mode(session)
             return "timeout", None
         if elapsed >= DRIFT_MIN_SECONDS and gaze_is_stable(samples, now):
             result, message = _accept_fixation(session)
-            session.eye.setOfflineMode()
             if result == getattr(session.pylink, "ESC_KEY", 27):
+                _leave_tracker_mode(session)
                 return "escape", None
             error = parse_drift_error_deg(message)
-            if error is not None:
-                if error <= DRIFT_MAX_ERROR_DEG:
-                    return "ok", error
-                return "retry", error
-            if result == 0:
-                return "ok", None
-            return "retry", None
+            success = (
+                error <= DRIFT_MAX_ERROR_DEG if error is not None else result == 0
+            )
+            if success:
+                _apply_drift_correct(session)
+            _leave_tracker_mode(session)
+            if success:
+                return "ok", error
+            return "retry", error
         pg.time.wait(10)
 
 
@@ -272,6 +290,7 @@ def start_trial_recording(session, plan, index, marker):
     set_host_backdrop(session, plan, index)
     check(session.eye.sendMessage(f"TRIALID {index}"))
     check(session.eye.sendMessage(f"MAP {plan.path.stem}"))
+    _leave_tracker_mode(session)
     check(session.eye.startRecording(1, 1, 1, 0))
     pg.time.wait(100)
     check(session.eye.isRecording())
