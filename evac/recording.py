@@ -137,7 +137,7 @@ def record_experiment(session, edf, plans, config):
         wait_for_space(session, "Тренировка. Эта попытка не пойдёт в зачёт")
         run_plan(
             session, plans[0], 1, len(plans),
-            preview_seconds, radius, speed, record=False,
+            preview_seconds, radius, speed, training=True,
         )
         wait_for_space(session, "Конец тренировки. Начало основной фазы эксперимента")
         for index, plan in enumerate(plans[1:], start=2):

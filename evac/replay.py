@@ -79,8 +79,8 @@ def source_to_screen(rect, source_size, point):
     return px, py
 
 
-def _open_fullscreen():
-    screen = pg.display.set_mode((0, 0), pg.FULLSCREEN)
+def _open_window():
+    screen = pg.display.set_mode((1280, 720))
     pg.display.set_caption("Просмотр прохождения")
     pg.mouse.set_visible(True)
     return screen
@@ -300,7 +300,7 @@ def play_map(screen, fonts, participant_id, index, plan):
 
 
 def run_replay(participant_id=None):
-    screen = _open_fullscreen()
+    screen = _open_window()
     fonts = _fonts()
     config = load_config()
     plans = config["plans"]

@@ -158,7 +158,7 @@ def run_navigation(session, plan, radius, speed, record=True, index=1):
         trajectory.close()
 
 
-def run_plan(session, plan, index, count, preview_seconds, radius, speed, record=True):
+def run_plan(session, plan, index, count, preview_seconds, radius, speed, record=True, training=False):
     wait_for_space(
         session,
         "Изучите план эвакуации, найдите ближайший к вам выход.\n"
@@ -169,6 +169,8 @@ def run_plan(session, plan, index, count, preview_seconds, radius, speed, record
     drift_correct(session)
     if record:
         start_trial_recording(session, plan, index, "FULL_MAP_PREVIEW_ON")
+        if training and session.eye is not None:
+            check(session.eye.sendMessage("TRAINING"))
     try:
         preview_elapsed, ended_early = show_preview(session, plan, preview_seconds)
         if record and session.eye is not None:
@@ -187,6 +189,8 @@ def run_plan(session, plan, index, count, preview_seconds, radius, speed, record
 
     if record:
         start_trial_recording(session, plan, index, "NAVIGATION_ON")
+        if training and session.eye is not None:
+            check(session.eye.sendMessage("TRAINING"))
     try:
         goal_number, elapsed = run_navigation(
             session, plan, radius, speed, record=record, index=index
