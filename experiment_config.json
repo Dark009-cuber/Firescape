@@ -37,6 +37,34 @@
       "walkable_mask": "Планы эвакуации/Plan_5/Plan_5_mask.jpg",
       "bounds": [0.0, 0.0, 1.0, 1.0],
       "collision_radius_px": 2
+    },
+    {
+      "image": "Планы эвакуации/Plan_6/Plan_6.jpg",
+      "navigation_image": "Планы эвакуации/Plan_6/Plan_6_map.jpg",
+      "walkable_mask": "Планы эвакуации/Plan_6/Plan_6_mask.jpg",
+      "bounds": [0.0, 0.0, 1.0, 1.0],
+      "collision_radius_px": 1
+    },
+    {
+      "image": "Планы эвакуации/Plan_7/Plan_7.jpg",
+      "navigation_image": "Планы эвакуации/Plan_7/Plan_7_map.jpg",
+      "walkable_mask": "Планы эвакуации/Plan_7/Plan_7_mask.jpg",
+      "bounds": [0.0, 0.0, 1.0, 1.0],
+      "collision_radius_px": 2
+    },
+    {
+      "image": "Планы эвакуации/Plan_8/Plan_8.jpg",
+      "navigation_image": "Планы эвакуации/Plan_8/Plan_8_map.jpg",
+      "walkable_mask": "Планы эвакуации/Plan_8/Plan_8_mask.jpg",
+      "bounds": [0.0, 0.0, 1.0, 1.0],
+      "collision_radius_px": 2
+    },
+    {
+      "image": "Планы эвакуации/Plan_9/Plan_9.jpg",
+      "navigation_image": "Планы эвакуации/Plan_9/Plan_9_map.jpg",
+      "walkable_mask": "Планы эвакуации/Plan_9/Plan_9_mask.jpg",
+      "bounds": [0.0, 0.0, 1.0, 1.0],
+      "collision_radius_px": 1
     }
   ]
 }
