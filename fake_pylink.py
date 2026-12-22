@@ -4,6 +4,8 @@ import pygame as pg
 
 BX_AVERAGE = 0
 ESC_KEY = 27
+NO_REPLY = 1000
+RECORD_LINK_SAMPLES = 4
 
 class MouseSample:
     def __init__(self, pos):
