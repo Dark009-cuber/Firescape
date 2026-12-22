@@ -66,7 +66,7 @@ uv run python experiment.py --mock
 uv run python experiment.py --mock --live P001
 ```
 
-Без `--live` mock сам выдаёт ID вида `MHHMMSS`. ID: 1–8 символов `[A-Za-z0-9_]`. Файл сохраняется как `results/<ID>/<ID>.EDF` в верхнем регистре. Рядом кладётся `host_map_<n>.png`.
+Без `--live` mock сам выдаёт ID вида `MHHMMSS`. ID: 1–8 символов `[A-Za-z0-9_]`. Файл сохраняется как `results/<ID>/<ID>.EDF` в верхнем регистре. Рядом кладутся `host_map_<n>.png` и `trajectory_<n>.csv`.
 
 Живой EyeLink:
 
@@ -92,7 +92,7 @@ uv run python simple.py --live TEST
 
 Координаты плана в конфиге — доли 0…1 относительно картинки.
 
-При записи пишутся сообщения EyeLink: `TRIALID`, `MAP`, `FULL_MAP_PREVIEW_ON`, `PREVIEW_ENDED_BY_SPACE` или `PREVIEW_TIMEOUT`, `PREVIEW_TIME`, `NAVIGATION_ON`, `NAV_POS x y` (~10 Гц, пиксели исходной навигационной картинки), `EXIT_REACHED`, `NAVIGATION_TIME`, `TRIAL_RESULT`. Перед каждым сегментом записи план кладётся на Host как `results/<ID>/host_map_<n>.png`. После калибровки HV9 перед каждой картой вызывается `doDriftCorrect` в центре экрана; Esc возвращает в Setup, после чего проверка повторяется.
+При записи пишутся сообщения EyeLink: `TRIALID`, `MAP`, `FULL_MAP_PREVIEW_ON`, `PREVIEW_ENDED_BY_SPACE` или `PREVIEW_TIMEOUT`, `PREVIEW_TIME`, `NAVIGATION_ON`, `NAV_POS x y` (~10 Гц, пиксели исходной навигационной картинки), `EXIT_REACHED`, `NAVIGATION_TIME`, `TRIAL_RESULT`. Перед каждым сегментом записи план кладётся на Host как `results/<ID>/host_map_<n>.png`. На каждой карте, включая тренировку, траектория персонажа пишется в `results/<ID>/trajectory_<n>.csv` с колонками `time_s,x,y`: секунды от начала навигации и пиксели исходной карты, около 10 точек в секунду плюс точка у выхода. После калибровки HV9 перед каждой картой вызывается `doDriftCorrect` в центре экрана; Esc возвращает в Setup, после чего проверка повторяется.
 
 Горячей перезагрузки нет: после правки кода или конфига перезапустить скрипт.
 
@@ -130,7 +130,7 @@ uv run python -c "import json; json.load(open('experiment_config.json', encoding
 
 ## Build and Deployment
 
-Сборки и выкладки нет. Эксперимент запускают локально на компьютере с дисплеем; live-режим — на машине EyeLink с Host PC. Артефакты прогона: `results/<ID>/<ID>.EDF` и `results/<ID>/host_map_*.png`. У `simple.py` дополнительно пишется `results/<ID>.png` с фоном для Data Viewer.
+Сборки и выкладки нет. Эксперимент запускают локально на компьютере с дисплеем; live-режим — на машине EyeLink с Host PC. Артефакты прогона: `results/<ID>/<ID>.EDF`, `results/<ID>/host_map_*.png` и `results/<ID>/trajectory_*.csv`. У `simple.py` дополнительно пишется `results/<ID>.png` с фоном для Data Viewer.
 
 ## Security and Data
 

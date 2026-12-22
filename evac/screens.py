@@ -94,50 +94,68 @@ def draw_navigation_frame(session, plan, player, radius):
     pg.display.flip()
 
 
-def run_navigation(session, plan, radius, speed, record=True):
+def run_navigation(session, plan, radius, speed, record=True, index=1):
     player = plan.clear_of_walls(plan.source_to_screen(plan.start))
     clock = pg.time.Clock()
     last_message = 0.0
+    last_trajectory = 0.0
     start_time = time.perf_counter()
+    trajectory_path = session.session_dir / f"trajectory_{index}.csv"
+    trajectory_path.parent.mkdir(parents=True, exist_ok=True)
+    trajectory = trajectory_path.open("w", encoding="utf-8", newline="")
+    trajectory.write("time_s,x,y\n")
+    _, _, start_x, start_y = plan.screen_to_source(player)
+    trajectory.write(f"0.000,{start_x},{start_y}\n")
+    trajectory.flush()
 
-    while True:
-        events = pg.event.get()
-        handle_quit_events(events)
-        dt = min(clock.tick(60) / 1000.0, 0.05)
-        keys = pg.key.get_pressed()
-        dx = float(keys[pg.K_RIGHT]) - float(keys[pg.K_LEFT])
-        dy = float(keys[pg.K_DOWN]) - float(keys[pg.K_UP])
-        length = math.hypot(dx, dy)
-        if length:
-            dx, dy = dx / length, dy / length
-            travel_x = dx * speed * dt
-            travel_y = dy * speed * dt
-            steps = max(1, math.ceil(max(abs(travel_x), abs(travel_y)) / 0.5))
-            step_x = travel_x / steps
-            step_y = travel_y / steps
-            for _ in range(steps):
-                candidate_x = (player[0] + step_x, player[1])
-                if plan.is_walkable(candidate_x):
-                    player = candidate_x
-                candidate_y = (player[0], player[1] + step_y)
-                if plan.is_walkable(candidate_y):
-                    player = candidate_y
+    try:
+        while True:
+            events = pg.event.get()
+            handle_quit_events(events)
+            dt = min(clock.tick(60) / 1000.0, 0.05)
+            keys = pg.key.get_pressed()
+            dx = float(keys[pg.K_RIGHT]) - float(keys[pg.K_LEFT])
+            dy = float(keys[pg.K_DOWN]) - float(keys[pg.K_UP])
+            length = math.hypot(dx, dy)
+            if length:
+                dx, dy = dx / length, dy / length
+                travel_x = dx * speed * dt
+                travel_y = dy * speed * dt
+                steps = max(1, math.ceil(max(abs(travel_x), abs(travel_y)) / 0.5))
+                step_x = travel_x / steps
+                step_y = travel_y / steps
+                for _ in range(steps):
+                    candidate_x = (player[0] + step_x, player[1])
+                    if plan.is_walkable(candidate_x):
+                        player = candidate_x
+                    candidate_y = (player[0], player[1] + step_y)
+                    if plan.is_walkable(candidate_y):
+                        player = candidate_y
 
-        draw_navigation_frame(session, plan, player, radius)
-        _, _, source_x, source_y = plan.screen_to_source(player)
+            draw_navigation_frame(session, plan, player, radius)
+            _, _, source_x, source_y = plan.screen_to_source(player)
 
-        now = time.perf_counter()
-        if record and session.eye is not None and now - last_message >= 0.1:
-            check(session.eye.sendMessage(f"NAV_POS {source_x} {source_y}"))
-            last_message = now
+            now = time.perf_counter()
+            elapsed = now - start_time
+            if elapsed - last_trajectory >= 0.1:
+                trajectory.write(f"{elapsed:.3f},{source_x},{source_y}\n")
+                trajectory.flush()
+                last_trajectory = elapsed
+            if record and session.eye is not None and now - last_message >= 0.1:
+                check(session.eye.sendMessage(f"NAV_POS {source_x} {source_y}"))
+                last_message = now
 
-        goal_number = plan.exit_at(player)
-        if goal_number is not None:
-            elapsed = time.perf_counter() - start_time
-            if record and session.eye is not None:
-                check(session.eye.sendMessage(f"EXIT_REACHED {goal_number}"))
-                check(session.eye.sendMessage(f"NAVIGATION_TIME {elapsed:.3f}"))
-            return goal_number, elapsed
+            goal_number = plan.exit_at(player)
+            if goal_number is not None:
+                elapsed = time.perf_counter() - start_time
+                if elapsed > last_trajectory:
+                    trajectory.write(f"{elapsed:.3f},{source_x},{source_y}\n")
+                if record and session.eye is not None:
+                    check(session.eye.sendMessage(f"EXIT_REACHED {goal_number}"))
+                    check(session.eye.sendMessage(f"NAVIGATION_TIME {elapsed:.3f}"))
+                return goal_number, elapsed
+    finally:
+        trajectory.close()
 
 
 def run_plan(session, plan, index, count, preview_seconds, radius, speed, record=True):
@@ -170,7 +188,9 @@ def run_plan(session, plan, index, count, preview_seconds, radius, speed, record
     if record:
         start_trial_recording(session, plan, index, "NAVIGATION_ON")
     try:
-        goal_number, elapsed = run_navigation(session, plan, radius, speed, record=record)
+        goal_number, elapsed = run_navigation(
+            session, plan, radius, speed, record=record, index=index
+        )
         if record and session.eye is not None:
             check(session.eye.sendMessage(f"TRIAL_RESULT 0; EXIT={goal_number}"))
     finally:
