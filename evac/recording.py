@@ -97,12 +97,18 @@ def record_experiment(session, edf, plans, config):
         eye.doTrackerSetup()
         eye.setOfflineMode()
 
-        from evac.screens import run_plan, show_thanks
+        from evac.screens import run_plan, show_thanks, wait_for_space
 
         preview_seconds = float(config.get("preview_seconds", 60))
         radius = float(config.get("view_radius_px", 70))
         speed = float(config.get("move_speed_px_s", 100))
-        for index, plan in enumerate(plans, start=1):
+        wait_for_space(session, "Тренировка. Эта попытка не пойдёт в зачёт")
+        run_plan(
+            session, plans[0], 1, len(plans),
+            preview_seconds, radius, speed, record=False,
+        )
+        wait_for_space(session, "Конец тренировки. Начало основной фазы эксперимента")
+        for index, plan in enumerate(plans[1:], start=2):
             run_plan(session, plan, index, len(plans), preview_seconds, radius, speed)
         show_thanks(session)
     finally:

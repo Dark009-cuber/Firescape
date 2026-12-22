@@ -94,7 +94,7 @@ def draw_navigation_frame(session, plan, player, radius):
     pg.display.flip()
 
 
-def run_navigation(session, plan, radius, speed):
+def run_navigation(session, plan, radius, speed, record=True):
     player = plan.clear_of_walls(plan.source_to_screen(plan.start))
     clock = pg.time.Clock()
     last_message = 0.0
@@ -127,20 +127,20 @@ def run_navigation(session, plan, radius, speed):
         _, _, source_x, source_y = plan.screen_to_source(player)
 
         now = time.perf_counter()
-        if session.eye is not None and now - last_message >= 0.1:
+        if record and session.eye is not None and now - last_message >= 0.1:
             check(session.eye.sendMessage(f"NAV_POS {source_x} {source_y}"))
             last_message = now
 
         goal_number = plan.exit_at(player)
         if goal_number is not None:
             elapsed = time.perf_counter() - start_time
-            if session.eye is not None:
+            if record and session.eye is not None:
                 check(session.eye.sendMessage(f"EXIT_REACHED {goal_number}"))
                 check(session.eye.sendMessage(f"NAVIGATION_TIME {elapsed:.3f}"))
             return goal_number, elapsed
 
 
-def run_plan(session, plan, index, count, preview_seconds, radius, speed):
+def run_plan(session, plan, index, count, preview_seconds, radius, speed, record=True):
     wait_for_space(
         session,
         "Изучите план эвакуации, найдите ближайший к вам выход.\n"
@@ -149,15 +149,17 @@ def run_plan(session, plan, index, count, preview_seconds, radius, speed):
     )
 
     drift_correct(session)
-    start_trial_recording(session, plan, index, "FULL_MAP_PREVIEW_ON")
+    if record:
+        start_trial_recording(session, plan, index, "FULL_MAP_PREVIEW_ON")
     try:
         preview_elapsed, ended_early = show_preview(session, plan, preview_seconds)
-        if session.eye is not None:
+        if record and session.eye is not None:
             marker = "PREVIEW_ENDED_BY_SPACE" if ended_early else "PREVIEW_TIMEOUT"
             check(session.eye.sendMessage(marker))
             check(session.eye.sendMessage(f"PREVIEW_TIME {preview_elapsed:.3f}"))
     finally:
-        stop_trial_recording(session)
+        if record:
+            stop_trial_recording(session)
 
     wait_for_space(
         session,
@@ -165,13 +167,15 @@ def run_plan(session, plan, index, count, preview_seconds, radius, speed):
         "Нажмите пробел, чтобы продолжить",
     )
 
-    start_trial_recording(session, plan, index, "NAVIGATION_ON")
+    if record:
+        start_trial_recording(session, plan, index, "NAVIGATION_ON")
     try:
-        goal_number, elapsed = run_navigation(session, plan, radius, speed)
-        if session.eye is not None:
+        goal_number, elapsed = run_navigation(session, plan, radius, speed, record=record)
+        if record and session.eye is not None:
             check(session.eye.sendMessage(f"TRIAL_RESULT 0; EXIT={goal_number}"))
     finally:
-        stop_trial_recording(session)
+        if record:
+            stop_trial_recording(session)
 
     next_hint = (
         "Нажмите пробел для следующей карты"
