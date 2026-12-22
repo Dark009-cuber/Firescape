@@ -1,4 +1,4 @@
-"""Evacuation-map experiment: full preview, then WASD navigation with a
+"""Evacuation-map experiment: full preview, then arrow-key navigation with a
 circular field of view. EyeLink records gaze when --live or --mock is used.
 
 Run from this folder, e.g.:
@@ -27,6 +27,7 @@ CalibrationGraphics = None
 screen = None
 font = None
 small_font = None
+SESSION_DIR = None
 
 
 class Plan:
@@ -41,21 +42,10 @@ class Plan:
         self.preview_source = pg.image.load(str(self.path)).convert()
         self.source = pg.image.load(str(self.navigation_path)).convert()
         self.source_w, self.source_h = self.source.get_size()
-        preview_w, preview_h = self.preview_source.get_size()
-        if abs((preview_w / preview_h) - (self.source_w / self.source_h)) > 0.01:
-            raise ValueError(
-                f"Карта осмотра и карта навигации должны иметь одинаковые пропорции: "
-                f"{self.path.name} и {self.navigation_path.name}"
-            )
-        sw, sh = screen_size
-        scale = min(sw / self.source_w, sh / self.source_h)
-        display_size = (max(1, round(self.source_w * scale)),
-                        max(1, round(self.source_h * scale)))
-        self.preview_image = pg.transform.smoothscale(self.preview_source, display_size)
-        self.image = pg.transform.smoothscale(self.source, display_size)
-        self.rect = self.image.get_rect(center=(sw // 2, sh // 2))
+        self.preview_image, self.preview_rect = self._fit(self.preview_source, screen_size)
+        self.image, self.rect = self._fit(self.source, screen_size)
 
-        self.start = tuple(config["start"])
+        self.start = None
         # Exit plaques are the actual goals. Small collision-exempt rectangles
         # model only door openings/stair drawings; they do not complete a trial.
         self.collision_exempt_zones = [tuple(zone) for zone in config.get("collision_exempt_zones", [])]
@@ -77,14 +67,114 @@ class Plan:
 
         mask_name = config.get("walkable_mask")
         self.walkable_mask = None
+        self._wall = None
+        self._wall_w = 0
         if mask_name:
             mask_path = ROOT / mask_name
             if not mask_path.is_file():
                 raise FileNotFoundError(f"Не найдена маска проходимости: {mask_path}")
             mask = pg.image.load(str(mask_path)).convert()
             if mask.get_size() != self.source.get_size():
-                mask = pg.transform.smoothscale(mask, self.source.get_size())
+                mask = pg.transform.scale(mask, self.source.get_size())
             self.walkable_mask = mask
+            self.start = self._start_from_mask(mask_path.name)
+        if self.start is None:
+            self.start = tuple(config["start"])
+
+    @staticmethod
+    def _fit(source, screen_size):
+        sw, sh = screen_size
+        src_w, src_h = source.get_size()
+        scale = min(sw / src_w, sh / src_h)
+        display_size = (max(1, round(src_w * scale)), max(1, round(src_h * scale)))
+        image = pg.transform.smoothscale(source, display_size)
+        return image, image.get_rect(center=(sw // 2, sh // 2))
+
+    @staticmethod
+    def _mask_role(color):
+        red, green, blue = color.r, color.g, color.b
+        if green >= 80 and green > red * 1.4 and green > blue * 1.4:
+            return "exit"
+        if blue >= 80 and blue > red * 1.4 and blue > green * 1.4:
+            return "start"
+        if (red + green + blue) / 3 >= 128:
+            return "floor"
+        return "wall"
+
+    def _start_from_mask(self, mask_name):
+        width, height = self.walkable_mask.get_size()
+        starts = []
+        exits = 0
+        walls = bytearray(width * height)
+        for y in range(height):
+            row = y * width
+            for x in range(width):
+                role = self._mask_role(self.walkable_mask.get_at((x, y)))
+                if role == "start":
+                    starts.append((x, y))
+                elif role == "exit":
+                    exits += 1
+                elif role == "wall":
+                    walls[row + x] = 1
+        self._wall = walls
+        self._wall_w = width
+        if exits == 0:
+            raise ValueError(f"На маске {mask_name} нет зелёной зоны выхода")
+        if not starts:
+            raise ValueError(f"На маске {mask_name} нет синей точки старта")
+        blobs = self._components(starts)
+        if len(blobs) != 1:
+            raise ValueError(f"На маске {mask_name} синих точек старта: {len(blobs)}")
+        cx = sum(x for x, _ in starts) / len(starts)
+        cy = sum(y for _, y in starts) / len(starts)
+        return (cx / (width - 1), cy / (height - 1))
+
+    def sight_polygon(self, player, radius):
+        """Screen points of the floor visible from the player. Walls block the view."""
+        if self._wall is None:
+            return None
+        cx, cy = player
+        points = []
+        rays = 180
+        step = 1.0
+        steps = max(1, int(radius / step))
+        width = self._wall_w
+        for index in range(rays):
+            angle = math.tau * index / rays
+            dx = math.cos(angle)
+            dy = math.sin(angle)
+            hit_x = cx + dx * radius
+            hit_y = cy + dy * radius
+            for stride in range(1, steps + 1):
+                px = cx + dx * stride * step
+                py = cy + dy * stride * step
+                if not self.rect.collidepoint(int(px), int(py)):
+                    hit_x, hit_y = px, py
+                    break
+                _, _, ix, iy = self.screen_to_source((px, py))
+                if self._wall[iy * width + ix]:
+                    hit_x, hit_y = px, py
+                    break
+            points.append((hit_x, hit_y))
+        return points
+
+    @staticmethod
+    def _components(points):
+        remaining = set(points)
+        groups = []
+        while remaining:
+            origin = remaining.pop()
+            stack = [origin]
+            group = [origin]
+            while stack:
+                x, y = stack.pop()
+                for nxt in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if nxt in remaining:
+                        remaining.remove(nxt)
+                        stack.append(nxt)
+                        group.append(nxt)
+            groups.append(group)
+        return groups
 
     def _build_red_exclusion(self):
         """Precompute red-sign areas (plus a small halo) as non-colliding.
@@ -155,6 +245,8 @@ class Plan:
 
     def exit_at(self, pos):
         """Return the exit number only after doorway entry and room entry."""
+        if self.walkable_mask is not None and self._touches_mask_exit(pos):
+            return 1
         u, v, ix, iy = self.screen_to_source(pos)
         for index, exit_room in enumerate(self.exit_rooms, start=1):
             if (self.pending_exit == index and
@@ -176,6 +268,18 @@ class Plan:
             if math.hypot(ix - gx, iy - gy) <= self.exit_radius_px:
                 return index
         return None
+
+    def _touches_mask_exit(self, pos):
+        radius = self.collision_radius
+        offsets = [(0, 0), (radius, 0), (-radius, 0), (0, radius), (0, -radius)]
+        for ox, oy in offsets:
+            point = (pos[0] + ox, pos[1] + oy)
+            if not self.rect.collidepoint(int(point[0]), int(point[1])):
+                continue
+            _, _, ix, iy = self.screen_to_source(point)
+            if self._mask_role(self.walkable_mask.get_at((ix, iy))) == "exit":
+                return True
+        return False
 
     def is_walkable(self, pos):
         # Keep the avatar inside the configured floor-plan rectangle, and test
@@ -233,10 +337,9 @@ class Plan:
                     continue
 
             if self.walkable_mask is not None:
-                # For a walkability mask, white/light pixels are floor and
-                # black/dark pixels are walls.
-                color = self.walkable_mask.get_at((ix, iy))
-                if (color.r + color.g + color.b) / 3 < 128:
+                # White and the coloured marks are floor. Black is a wall.
+                # Green is also an exit; blue is the start.
+                if self._mask_role(self.walkable_mask.get_at((ix, iy))) == "wall":
                     return False
             else:
                 # Automatic first-pass collision: dark pixels in the plan are
@@ -275,16 +378,39 @@ def handle_quit_events(events):
             raise SystemExit
 
 
+def wrap_text(text, text_font, max_width):
+    lines = []
+    for paragraph in text.split("\n"):
+        words = paragraph.split()
+        if not words:
+            lines.append("")
+            continue
+        current = words[0]
+        for word in words[1:]:
+            trial = f"{current} {word}"
+            if text_font.size(trial)[0] <= max_width:
+                current = trial
+            else:
+                lines.append(current)
+                current = word
+        lines.append(current)
+    return lines
+
+
 def wait_for_space(title, subtitle="Нажмите пробел, чтобы продолжить"):
-    screen.fill("#10151d")
-    lines = title.split("\n")
+    screen.fill("black")
+    max_width = max(200, screen.get_width() - 80)
+    lines = wrap_text(title, font, max_width)
+    line_height = 42
+    block_height = max(1, len(lines)) * line_height
+    top = screen.get_height() // 2 - block_height // 2 - 10
     for i, line in enumerate(lines):
         rendered = font.render(line, True, "white")
         screen.blit(rendered, rendered.get_rect(center=(screen.get_width() // 2,
-                                                         screen.get_height() // 2 - 36 + i * 42)))
-    hint = small_font.render(subtitle, True, "#b9c5d3")
+                                                         top + i * line_height)))
+    hint = small_font.render(subtitle, True, "white")
     screen.blit(hint, hint.get_rect(center=(screen.get_width() // 2,
-                                            screen.get_height() // 2 + 70)))
+                                            top + block_height + 36)))
     pg.display.flip()
     while True:
         events = pg.event.get()
@@ -309,7 +435,7 @@ def show_preview(plan, seconds):
             ended_early = True
             break
         screen.fill("#111111")
-        screen.blit(plan.preview_image, plan.rect)
+        screen.blit(plan.preview_image, plan.preview_rect)
         pg.display.flip()
         clock.tick(60)
     return time.perf_counter() - start, ended_early
@@ -318,13 +444,17 @@ def show_preview(plan, seconds):
 def draw_navigation_frame(plan, player, radius):
     screen.fill("black")
     screen.blit(plan.image, plan.rect)
+    pg.draw.circle(screen, (255, 255, 255), (round(player[0]), round(player[1])), round(radius), 1)
     veil = pg.Surface(screen.get_size(), pg.SRCALPHA)
     veil.fill((0, 0, 0, 255))
-    pg.draw.circle(veil, (0, 0, 0, 0), (round(player[0]), round(player[1])), round(radius))
+    visible = plan.sight_polygon(player, radius)
+    if visible:
+        pg.draw.polygon(veil, (0, 0, 0, 0), visible)
+    else:
+        pg.draw.circle(veil, (0, 0, 0, 0), (round(player[0]), round(player[1])), round(radius))
     screen.blit(veil, (0, 0))
     # The moving yellow marker shows the participant's current position.
     pg.draw.circle(screen, (255, 210, 40), (round(player[0]), round(player[1])), 5)
-    pg.draw.circle(screen, (255, 255, 255), (round(player[0]), round(player[1])), round(radius), 1)
     pg.display.flip()
 
 
@@ -339,8 +469,8 @@ def run_navigation(plan, radius, speed, plan_index):
         handle_quit_events(events)
         dt = min(clock.tick(60) / 1000.0, 0.05)
         keys = pg.key.get_pressed()
-        dx = float(keys[pg.K_d] or keys[pg.K_RIGHT]) - float(keys[pg.K_a] or keys[pg.K_LEFT])
-        dy = float(keys[pg.K_s] or keys[pg.K_DOWN]) - float(keys[pg.K_w] or keys[pg.K_UP])
+        dx = float(keys[pg.K_RIGHT]) - float(keys[pg.K_LEFT])
+        dy = float(keys[pg.K_DOWN]) - float(keys[pg.K_UP])
         length = math.hypot(dx, dy)
         if length:
             dx, dy = dx / length, dy / length
@@ -365,7 +495,7 @@ def run_navigation(plan, radius, speed, plan_index):
         source_u, source_v, source_x, source_y = plan.screen_to_source(player)
 
         # Log position events at 10 Hz; EyeLink gaze samples are recorded
-        # independently by the tracker while the participant uses WASD.
+        # independently by the tracker while the participant uses the arrow keys.
         now = time.perf_counter()
         if eye is not None and now - last_message >= 0.1:
             check(eye.sendMessage(f"NAV_POS {source_x} {source_y}"))
@@ -388,9 +518,9 @@ def set_host_backdrop(plan, index):
     # Keep the Host image at the same display size/position as the experiment.
     backdrop = pg.Surface(screen.get_size())
     backdrop.fill("white")
-    backdrop.blit(plan.preview_image, plan.rect)
-    backdrop_path = ROOT / "results" / f"host_map_{index}.png"
-    backdrop_path.parent.mkdir(exist_ok=True)
+    backdrop.blit(plan.preview_image, plan.preview_rect)
+    backdrop_path = SESSION_DIR / f"host_map_{index}.png"
+    backdrop_path.parent.mkdir(parents=True, exist_ok=True)
     pg.image.save(backdrop, str(backdrop_path))
 
     eye.setOfflineMode()
@@ -408,42 +538,69 @@ def set_host_backdrop(plan, index):
     pylink.msecDelay(250)
 
 
+def start_trial_recording(plan, index, marker):
+    if eye is None:
+        return
+    # Configure the Host screen while offline, before this recording segment.
+    set_host_backdrop(plan, index)
+    check(eye.sendMessage(f"TRIALID {index}"))
+    check(eye.sendMessage(f"MAP {plan.path.stem}"))
+    check(eye.startRecording(1, 1, 1, 0))
+    pg.time.wait(100)
+    check(eye.isRecording())
+    check(eye.sendMessage(marker))
+
+
+def stop_trial_recording():
+    if eye is not None:
+        eye.stopRecording()
+
+
 def run_plan(plan, index, count, preview_seconds, radius, speed):
-    label = plan.path.stem
     wait_for_space(
-        f"Карта {index}/{count}: {label}\n"
-        "Осмотрите план; пробел завершает осмотр раньше 60 секунд. Затем WASD.",
-        "ESC — завершить эксперимент",
+        "Изучите план эвакуации, найдите ближайший к вам выход.\n"
+        "Если хотите закончить осмотр раньше, нажмите пробел.",
+        "Нажмите пробел, чтобы продолжить",
     )
 
-    if eye is not None:
-        # Configure the Host screen while offline, before this map's recording.
-        set_host_backdrop(plan, index)
-        check(eye.sendMessage(f"TRIALID {index}"))
-        check(eye.sendMessage(f"MAP {label}"))
-        check(eye.startRecording(1, 1, 1, 0))
-        pg.time.wait(100)
-        check(eye.isRecording())
-        check(eye.sendMessage("FULL_MAP_PREVIEW_ON"))
-
-    recording_started = eye is not None
+    start_trial_recording(plan, index, "FULL_MAP_PREVIEW_ON")
     try:
         preview_elapsed, ended_early = show_preview(plan, preview_seconds)
         if eye is not None:
             marker = "PREVIEW_ENDED_BY_SPACE" if ended_early else "PREVIEW_TIMEOUT"
             check(eye.sendMessage(marker))
             check(eye.sendMessage(f"PREVIEW_TIME {preview_elapsed:.3f}"))
-            check(eye.sendMessage("NAVIGATION_ON"))
+    finally:
+        stop_trial_recording()
+
+    wait_for_space(
+        "Управляя стрелочками, приведите своего персонажа к ближайшему выходу в темноте",
+        "Нажмите пробел, чтобы продолжить",
+    )
+
+    start_trial_recording(plan, index, "NAVIGATION_ON")
+    try:
         goal_number, elapsed = run_navigation(plan, radius, speed, index)
         if eye is not None:
             check(eye.sendMessage(f"TRIAL_RESULT 0; EXIT={goal_number}"))
     finally:
-        if recording_started:
-            eye.stopRecording()
+        stop_trial_recording()
 
+    next_hint = (
+        "Нажмите пробел для следующей карты"
+        if index < count
+        else "Нажмите пробел, чтобы продолжить"
+    )
     wait_for_space(
         f"Выход найден! Время: {elapsed:.1f} сек.",
-        "Нажмите пробел для следующей карты",
+        next_hint,
+    )
+
+
+def show_thanks():
+    wait_for_space(
+        "Спасибо за участие в эксперименте! Ваш опыт очень ценен для нас :)",
+        "Нажмите пробел, чтобы закрыть",
     )
 
 
@@ -471,6 +628,7 @@ def record_experiment(edf, plans, config):
         speed = float(config.get("move_speed_px_s", 180))
         for index, plan in enumerate(plans, start=1):
             run_plan(plan, index, len(plans), preview_seconds, radius, speed)
+        show_thanks()
     finally:
         eye.setOfflineMode()
         pylink.msecDelay(500)
@@ -489,70 +647,185 @@ def load_config():
     if not config.get("plans"):
         raise ValueError("В experiment_config.json должен быть хотя бы один план в поле plans")
     for item in config["plans"]:
-        for key in ("image", "start"):
-            if key not in item:
-                raise ValueError(f"В записи плана отсутствует обязательное поле {key!r}: {item}")
+        if "image" not in item:
+            raise ValueError(f"В записи плана отсутствует обязательное поле 'image': {item}")
+        if item.get("walkable_mask"):
+            continue
+        if "start" not in item:
+            raise ValueError(f"В записи плана отсутствует обязательное поле 'start': {item}")
         if not item.get("exit_rooms") and not item.get("exit_zones") and not item.get("exits"):
             raise ValueError(f"Для плана {item['image']} задайте exit_rooms, exit_zones или exits")
     return config
 
 
+def initial_menu():
+    """Choose an experiment ID and Mock/Live mode before loading the trial."""
+    global screen, font, small_font
+
+    screen = pg.display.set_mode((960, 540))
+    pg.display.set_caption("Эксперимент — настройки запуска")
+    pg.mouse.set_visible(True)
+    font = pg.font.SysFont("arial", 30)
+    small_font = pg.font.SysFont("arial", 19)
+    title_font = pg.font.SysFont("arial", 34, bold=True)
+
+    participant_id = ""
+    selected_mode = "mock"
+    input_active = True
+    error = ""
+    input_rect = pg.Rect(170, 165, 620, 58)
+    mock_rect = pg.Rect(170, 270, 295, 105)
+    live_rect = pg.Rect(495, 270, 295, 105)
+    start_rect = pg.Rect(330, 410, 300, 62)
+    clock = pg.time.Clock()
+    pg.key.start_text_input()
+
+    def valid_id(value):
+        return re.fullmatch(r"[A-Za-z0-9_]{1,8}", value) is not None
+
+    def render_text(text, face, color, center):
+        surface = face.render(text, True, color)
+        screen.blit(surface, surface.get_rect(center=center))
+
+    try:
+        while True:
+            for event in pg.event.get():
+                if event.type == pg.QUIT:
+                    raise SystemExit
+                if event.type == pg.KEYDOWN:
+                    if event.key == pg.K_ESCAPE:
+                        raise SystemExit
+                    if event.key == pg.K_BACKSPACE and input_active:
+                        participant_id = participant_id[:-1]
+                        error = ""
+                    elif event.key in (pg.K_RETURN, pg.K_KP_ENTER):
+                        if valid_id(participant_id):
+                            return participant_id, selected_mode == "mock"
+                        error = "Введите ID от 1 до 8 символов: буквы, цифры или _"
+                elif event.type == pg.TEXTINPUT and input_active:
+                    for char in event.text:
+                        if char.isascii() and (char.isalnum() or char == "_") and len(participant_id) < 8:
+                            participant_id += char
+                    error = ""
+                elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
+                    if input_rect.collidepoint(event.pos):
+                        input_active = True
+                    elif mock_rect.collidepoint(event.pos):
+                        selected_mode = "mock"
+                        input_active = False
+                    elif live_rect.collidepoint(event.pos):
+                        selected_mode = "live"
+                        input_active = False
+                    elif start_rect.collidepoint(event.pos):
+                        if valid_id(participant_id):
+                            return participant_id, selected_mode == "mock"
+                        error = "Сначала введите ID эксперимента / участника"
+                    else:
+                        input_active = False
+
+            screen.fill("#0b1220")
+            card = pg.Rect(64, 28, 832, 484)
+            pg.draw.rect(screen, "#111c2e", card, border_radius=22)
+            pg.draw.rect(screen, "#263750", card, width=1, border_radius=22)
+            render_text("ЭКСПЕРИМЕНТ: ПЛАН ЭВАКУАЦИИ", title_font, "#f2f6fc", (480, 82))
+            render_text("Введите номер / ID и выберите режим запуска", small_font, "#aebdd0", (480, 126))
+
+            label = small_font.render("Номер эксперимента / ID участника", True, "#dce6f2")
+            screen.blit(label, (170, 142))
+            pg.draw.rect(screen, "#0b1321", input_rect, border_radius=10)
+            pg.draw.rect(screen, "#43c7b7" if input_active else "#40516a", input_rect, width=2, border_radius=10)
+            shown = participant_id if participant_id else "например, P001"
+            shown_color = "#f4f7fb" if participant_id else "#74849a"
+            value = font.render(shown, True, shown_color)
+            screen.blit(value, (input_rect.x + 18, input_rect.y + 10))
+            if input_active and int(time.time() * 2) % 2 == 0:
+                cursor_x = input_rect.x + 18 + value.get_width() + 3
+                pg.draw.line(screen, "#43c7b7", (cursor_x, input_rect.y + 12),
+                             (cursor_x, input_rect.bottom - 12), 2)
+
+            render_text("РЕЖИМ", small_font, "#dce6f2", (480, 247))
+            for rect, mode, heading, description in (
+                (mock_rect, "mock", "MOCK", "Без трекера · тестовая запись"),
+                (live_rect, "live", "LIVE", "Подключение к EyeLink"),
+            ):
+                selected = selected_mode == mode
+                bg = "#12342f" if selected else "#0b1321"
+                border = "#43c7b7" if selected else "#40516a"
+                pg.draw.rect(screen, bg, rect, border_radius=14)
+                pg.draw.rect(screen, border, rect, width=2, border_radius=14)
+                render_text(heading, font, "#f2f6fc" if selected else "#b9c8da",
+                            (rect.centerx, rect.y + 34))
+                render_text(description, small_font, "#aebdd0", (rect.centerx, rect.y + 73))
+
+            button_color = "#1c8d7e" if valid_id(participant_id) else "#39485d"
+            pg.draw.rect(screen, button_color, start_rect, border_radius=14)
+            pg.draw.rect(screen, "#70e0d1" if valid_id(participant_id) else "#4e5b6e",
+                         start_rect, width=1, border_radius=14)
+            render_text("НАЧАТЬ ЭКСПЕРИМЕНТ", small_font, "white", start_rect.center)
+            if error:
+                render_text(error, small_font, "#ff9c9c", (480, 489))
+            else:
+                render_text("Enter — запуск · Esc — выход", small_font, "#74849a", (480, 489))
+
+            pg.display.flip()
+            clock.tick(30)
+    finally:
+        pg.key.stop_text_input()
+
+
 def main():
-    global eye, pylink, CalibrationGraphics, screen, font, small_font
+    global eye, pylink, CalibrationGraphics, screen, font, small_font, SESSION_DIR
 
     parser = argparse.ArgumentParser(description="Эксперимент с планами эвакуации")
     parser.add_argument("--live", metavar="ID", help="записать EDF с EyeLink")
     parser.add_argument("--mock", action="store_true", help="использовать fake_pylink.py")
     args = parser.parse_args()
+    use_menu = args.live is None and not args.mock
     name = args.live
-    if args.mock and name is None:
-        # Give each hardware-free run a distinct, EyeLink-safe 7-char ID.
-        name = "M" + time.strftime("%H%M%S")
+    mock = args.mock
     if args.live is not None and not re.fullmatch(r"[A-Za-z0-9_]{1,8}", args.live):
         parser.error("ID должен содержать от 1 до 8 латинских букв, цифр или _")
+    if mock and name is None:
+        # Give CLI mock runs a distinct, EyeLink-safe 7-char ID.
+        name = "M" + time.strftime("%H%M%S")
 
     config = load_config()
     pg.init()
     try:
-        if args.live is None or args.mock:
+        if use_menu:
+            screen = pg.display.set_mode((960, 540))
+            name, mock = initial_menu()
+
+        # The menu is windowed. Switch to fullscreen only after Live is chosen.
+        if mock:
             screen = pg.display.set_mode((960, 540))
         else:
             screen = pg.display.set_mode((0, 0), pg.FULLSCREEN)
         pg.display.set_caption("Эксперимент: план эвакуации")
         pg.mouse.set_visible(False)
-        font = pg.font.SysFont("arial,dejavusans,liberationsans", 28)
-        small_font = pg.font.SysFont("arial,dejavusans,liberationsans", 20)
+        font = pg.font.SysFont("arial", 30)
+        small_font = pg.font.SysFont("arial", 22)
 
         plans = [Plan(item, screen.get_size()) for item in config["plans"]]
 
-        if name is None:
-            # Без --live/--mock — пробный запуск без EyeLink и EDF.
-            for index, plan in enumerate(plans, start=1):
-                run_plan(
-                    plan, index, len(plans),
-                    float(config.get("preview_seconds", 60)),
-                    float(config.get("view_radius_px", 70)),
-                    float(config.get("move_speed_px_s", 180)),
-                )
+        if mock:
+            import fake_pylink as pylink_module
+            from fake_pylink import CalibrationGraphics as Graphics
         else:
-            if args.mock:
-                import fake_pylink as pylink_module
-                from fake_pylink import CalibrationGraphics as Graphics
-            else:
-                import pylink as pylink_module
-                from CalibrationGraphicsPygame import CalibrationGraphics as Graphics
+            import pylink as pylink_module
+            from CalibrationGraphicsPygame import CalibrationGraphics as Graphics
 
-            pylink = pylink_module
-            CalibrationGraphics = Graphics
-            results_dir = ROOT / "results"
-            results_dir.mkdir(exist_ok=True)
-            edf = results_dir / f"{name.upper()}.EDF"
-            if edf.exists():
-                raise SystemExit(f"{edf.name} уже существует. Используйте другой ID.")
-            eye = pylink.EyeLink(HOST)
-            if eye.isConnected() != 1:
-                raise RuntimeError("Нет подключения к EyeLink")
-            record_experiment(edf, plans, config)
+        pylink = pylink_module
+        CalibrationGraphics = Graphics
+        SESSION_DIR = ROOT / "results" / name
+        SESSION_DIR.mkdir(parents=True, exist_ok=True)
+        edf = SESSION_DIR / f"{name.upper()}.EDF"
+        if edf.exists():
+            raise SystemExit(f"{edf.name} уже существует в {SESSION_DIR}. Используйте другой ID.")
+        eye = pylink.EyeLink(HOST)
+        if eye.isConnected() != 1:
+            raise RuntimeError("Нет подключения к EyeLink")
+        record_experiment(edf, plans, config)
     finally:
         try:
             if eye is not None:
