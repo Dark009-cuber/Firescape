@@ -1,3 +1,5 @@
+import threading
+
 import pygame as pg
 
 from evac.config import check
@@ -30,17 +32,32 @@ def set_host_backdrop(session, plan, index):
     session.pylink.msecDelay(250)
 
 
+def _send_space_after_delay(session, done, delay=2.0):
+    """Finish штатный doDriftCorrect by sending Space to the tracker."""
+    if done.wait(delay):
+        return
+    key_press = getattr(session.pylink, "KB_PRESS", 10)
+    session.eye.sendKeybutton(32, 0, key_press)
+
+
 def drift_correct(session):
-    """Standard EyeLink drift check at screen center. Esc returns to Setup, then retry."""
+    """EyeLink draws the standard target. In LIVE, Space is sent after 2 seconds."""
     if session.eye is None:
         return
     screen = session.screen
     while True:
+        done = threading.Event()
+        if not session.mock:
+            threading.Thread(
+                target=_send_space_after_delay,
+                args=(session, done),
+                daemon=True,
+            ).start()
         result = session.eye.doDriftCorrect(
             screen.get_width() // 2, screen.get_height() // 2, 1, 1
         )
+        done.set()
         if result != getattr(session.pylink, "ESC_KEY", 27):
-            check(result)
             break
     session.eye.setOfflineMode()
 
