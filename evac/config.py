@@ -17,7 +17,6 @@ class Session:
         self.font = None
         self.small_font = None
         self.session_dir = None
-        self.mock = False
 
 
 def check(code):

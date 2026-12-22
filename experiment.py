@@ -58,7 +58,6 @@ def main():
 
         session.pylink = pylink_module
         session.CalibrationGraphics = Graphics
-        session.mock = mock
         session.session_dir = ROOT / "results" / name
         session.session_dir.mkdir(parents=True, exist_ok=True)
         edf = session.session_dir / f"{name.upper()}.EDF"
