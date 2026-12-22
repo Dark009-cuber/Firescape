@@ -209,9 +209,18 @@ def run_plan(session, plan, index, count, preview_seconds, radius, speed, record
     )
 
 
+def show_saving(session):
+    screen = session.screen
+    screen.fill("black")
+    title = session.font.render("Сохраняю запись…", True, "white")
+    screen.blit(title, title.get_rect(center=(screen.get_width() // 2, screen.get_height() // 2)))
+    pg.display.flip()
+    pg.event.pump()
+
+
 def show_thanks(session):
     wait_for_space(
         session,
         "Спасибо за участие в эксперименте! Ваш опыт очень ценен для нас :)",
-        "Нажмите пробел, чтобы закрыть",
+        "Нажмите пробел, чтобы открыть просмотр",
     )

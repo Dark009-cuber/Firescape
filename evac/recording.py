@@ -79,11 +79,43 @@ def stop_trial_recording(session):
         session.eye.stopRecording()
 
 
+def save_edf(session, edf):
+    """Close and download the EDF. Errors go to the console; the file is still retrieved."""
+    eye = session.eye
+    if eye is None:
+        return False
+    try:
+        eye.setOfflineMode()
+    except Exception as exc:
+        print(f"Не удалось перевести EyeLink в offline: {exc}")
+    try:
+        session.pylink.msecDelay(500)
+    except Exception as exc:
+        print(f"Не удалось выдержать паузу перед сохранением EDF: {exc}")
+    try:
+        code = eye.closeDataFile()
+        if code not in (0, None):
+            print(f"Ошибка EyeLink при закрытии EDF, код {code}")
+    except Exception as exc:
+        print(f"Не удалось закрыть EDF: {exc}")
+    try:
+        size = eye.receiveDataFile(edf.name, str(edf), 0)
+    except Exception as exc:
+        print(f"Не удалось получить {edf.name} с Host: {exc}")
+        return False
+    if size <= 0 or not edf.is_file() or edf.stat().st_size != size:
+        print(f"Проверьте {edf.name} на Host")
+        return False
+    print("Получен файл", edf)
+    return True
+
+
 def record_experiment(session, edf, plans, config):
     eye = session.eye
     screen = session.screen
     eye.setOfflineMode()
     check(eye.openDataFile(edf.name))
+    saved = False
     try:
         coords = f"0 0 {screen.get_width() - 1} {screen.get_height() - 1}"
         check(eye.sendCommand(f"screen_pixel_coords = {coords}"))
@@ -97,7 +129,7 @@ def record_experiment(session, edf, plans, config):
         eye.doTrackerSetup()
         eye.setOfflineMode()
 
-        from evac.screens import run_plan, show_thanks, wait_for_space
+        from evac.screens import run_plan, show_saving, show_thanks, wait_for_space
 
         preview_seconds = float(config.get("preview_seconds", 60))
         radius = float(config.get("view_radius_px", 70))
@@ -110,12 +142,12 @@ def record_experiment(session, edf, plans, config):
         wait_for_space(session, "Конец тренировки. Начало основной фазы эксперимента")
         for index, plan in enumerate(plans[1:], start=2):
             run_plan(session, plan, index, len(plans), preview_seconds, radius, speed)
+        show_saving(session)
+        save_edf(session, edf)
+        saved = True
         show_thanks(session)
+        from evac.replay import run_replay
+        run_replay(participant_id=session.session_dir.name)
     finally:
-        eye.setOfflineMode()
-        session.pylink.msecDelay(500)
-        check(eye.closeDataFile())
-        size = eye.receiveDataFile(edf.name, str(edf), 0)
-        if size <= 0 or not edf.is_file() or edf.stat().st_size != size:
-            raise RuntimeError(f"Проверьте {edf.name} на Host")
-        print("Получен файл", edf)
+        if not saved:
+            save_edf(session, edf)
