@@ -29,11 +29,8 @@ def set_host_backdrop(session, plan, index, phase):
         screen.get_width(), screen.get_height(),
         0, 0, session.pylink.BX_AVERAGE,
     ))
-    check(session.eye.sendMessage(
-        f"!V IMGLOAD CENTER {backdrop_path.name} "
-        f"{screen.get_width() // 2} {screen.get_height() // 2}"
-    ))
     session.pylink.msecDelay(250)
+    return backdrop_path.name
 
 
 def _send_space_after_delay(session, done, delay=2.0):
@@ -69,10 +66,15 @@ def drift_correct(session):
 def start_trial_recording(session, plan, index, marker, phase):
     if session.eye is None:
         return
-    set_host_backdrop(session, plan, index, phase)
+    image_name = set_host_backdrop(session, plan, index, phase)
     suffix = "PREVIEW" if phase == "preview" else "NAVIGATION"
+    screen = session.screen
     check(session.eye.sendMessage(f"TRIALID {index}_{suffix}"))
     check(session.eye.sendMessage(f"MAP {plan.path.stem}"))
+    check(session.eye.sendMessage(
+        f"!V IMGLOAD CENTER {image_name} "
+        f"{screen.get_width() // 2} {screen.get_height() // 2}"
+    ))
     check(session.eye.startRecording(1, 1, 1, 0))
     pg.time.wait(100)
     check(session.eye.isRecording())
