@@ -8,11 +8,12 @@ Run from this folder, e.g.:
 """
 import argparse
 import re
+import shutil
 import time
 
 import pygame as pg
 
-from evac.config import HOST, ROOT, Session, load_config
+from evac.config import CONFIG_PATH, HOST, ROOT, Session, load_config
 from evac.menu import initial_menu
 from evac.plan import Plan
 from evac.recording import record_experiment
@@ -64,6 +65,7 @@ def main():
         edf = session.session_dir / f"{name.upper()}.EDF"
         if edf.exists():
             raise SystemExit(f"{edf.name} уже существует в {session.session_dir}. Используйте другой ID.")
+        shutil.copy2(CONFIG_PATH, session.session_dir / "experiment_config.json")
         session.eye = session.pylink.EyeLink(HOST)
         if session.eye.isConnected() != 1:
             raise RuntimeError("Нет подключения к EyeLink")

@@ -58,7 +58,7 @@ def wait_for_space(session, title, subtitle="Нажмите пробел, что
         pg.time.wait(10)
 
 
-def show_preview(session, plan, seconds):
+def show_preview(session, plan, seconds, min_seconds=0):
     """Show the complete plan until Space is pressed or the timer expires.
 
     Returns (elapsed_seconds, ended_early).
@@ -70,7 +70,10 @@ def show_preview(session, plan, seconds):
     while time.perf_counter() - start < seconds:
         events = pg.event.get()
         handle_quit_events(events)
-        if any(event.type == pg.KEYDOWN and event.key == pg.K_SPACE for event in events):
+        elapsed = time.perf_counter() - start
+        if elapsed >= min_seconds and any(
+            event.type == pg.KEYDOWN and event.key == pg.K_SPACE for event in events
+        ):
             ended_early = True
             break
         screen.fill("#111111")
@@ -158,7 +161,10 @@ def run_navigation(session, plan, radius, speed, record=True, index=1):
         trajectory.close()
 
 
-def run_plan(session, plan, index, count, preview_seconds, radius, speed, record=True, training=False):
+def run_plan(
+    session, plan, index, count, preview_seconds, preview_min_seconds,
+    radius, speed, record=True, training=False,
+):
     wait_for_space(
         session,
         "Изучите план эвакуации, найдите ближайший к вам выход.\n"
@@ -168,15 +174,18 @@ def run_plan(session, plan, index, count, preview_seconds, radius, speed, record
 
     drift_correct(session)
     if record:
-        start_trial_recording(session, plan, index, "FULL_MAP_PREVIEW_ON")
+        start_trial_recording(session, plan, index, "FULL_MAP_PREVIEW_ON", "preview")
         if training and session.eye is not None:
             check(session.eye.sendMessage("TRAINING"))
     try:
-        preview_elapsed, ended_early = show_preview(session, plan, preview_seconds)
+        preview_elapsed, ended_early = show_preview(
+            session, plan, preview_seconds, preview_min_seconds
+        )
         if record and session.eye is not None:
             marker = "PREVIEW_ENDED_BY_SPACE" if ended_early else "PREVIEW_TIMEOUT"
             check(session.eye.sendMessage(marker))
             check(session.eye.sendMessage(f"PREVIEW_TIME {preview_elapsed:.3f}"))
+            check(session.eye.sendMessage("TRIAL_RESULT 0"))
     finally:
         if record:
             stop_trial_recording(session)
@@ -188,7 +197,7 @@ def run_plan(session, plan, index, count, preview_seconds, radius, speed, record
     )
 
     if record:
-        start_trial_recording(session, plan, index, "NAVIGATION_ON")
+        start_trial_recording(session, plan, index, "NAVIGATION_ON", "navigation")
         if training and session.eye is not None:
             check(session.eye.sendMessage("TRAINING"))
     try:

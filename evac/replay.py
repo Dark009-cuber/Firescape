@@ -302,13 +302,14 @@ def play_map(screen, fonts, participant_id, index, plan):
 def run_replay(participant_id=None):
     screen = _open_window()
     fonts = _fonts()
-    config = load_config()
-    plans = config["plans"]
     if participant_id is not None and not (RESULTS / participant_id).is_dir():
         print(f"Нет папки results/{participant_id}")
         participant_id = None
     if participant_id is None:
         participant_id = choose_participant(screen, fonts)
+    saved_config = RESULTS / participant_id / "experiment_config.json"
+    config = load_config(saved_config if saved_config.is_file() else None)
+    plans = config["plans"]
     while True:
         index = choose_map(screen, fonts, participant_id, plans)
         play_map(screen, fonts, participant_id, index, plans[index - 1])

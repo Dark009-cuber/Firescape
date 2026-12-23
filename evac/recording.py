@@ -5,7 +5,7 @@ import pygame as pg
 from evac.config import check
 
 
-def set_host_backdrop(session, plan, index):
+def set_host_backdrop(session, plan, index, phase):
     """Send a full-screen plan image to the EyeLink Host before recording."""
     if session.eye is None:
         return
@@ -13,8 +13,12 @@ def set_host_backdrop(session, plan, index):
     screen = session.screen
     backdrop = pg.Surface(screen.get_size())
     backdrop.fill("white")
-    backdrop.blit(plan.preview_image, plan.preview_rect)
-    backdrop_path = session.session_dir / f"host_map_{index}.png"
+    if phase == "preview":
+        backdrop.blit(plan.preview_image, plan.preview_rect)
+        backdrop_path = session.session_dir / f"host_map_{index}_preview.png"
+    else:
+        backdrop.blit(plan.image, plan.rect)
+        backdrop_path = session.session_dir / f"host_map_{index}_navigation.png"
     backdrop_path.parent.mkdir(parents=True, exist_ok=True)
     pg.image.save(backdrop, str(backdrop_path))
 
@@ -62,11 +66,12 @@ def drift_correct(session):
     session.eye.setOfflineMode()
 
 
-def start_trial_recording(session, plan, index, marker):
+def start_trial_recording(session, plan, index, marker, phase):
     if session.eye is None:
         return
-    set_host_backdrop(session, plan, index)
-    check(session.eye.sendMessage(f"TRIALID {index}"))
+    set_host_backdrop(session, plan, index, phase)
+    suffix = "PREVIEW" if phase == "preview" else "NAVIGATION"
+    check(session.eye.sendMessage(f"TRIALID {index}_{suffix}"))
     check(session.eye.sendMessage(f"MAP {plan.path.stem}"))
     check(session.eye.startRecording(1, 1, 1, 0))
     pg.time.wait(100)
@@ -132,16 +137,20 @@ def record_experiment(session, edf, plans, config):
         from evac.screens import run_plan, show_saving, show_thanks, wait_for_space
 
         preview_seconds = float(config.get("preview_seconds", 60))
+        preview_min_seconds = float(config.get("preview_min_seconds", 3))
         radius = float(config.get("view_radius_px", 70))
         speed = float(config.get("move_speed_px_s", 100))
         wait_for_space(session, "Тренировка. Эта попытка не пойдёт в зачёт")
         run_plan(
             session, plans[0], 1, len(plans),
-            preview_seconds, radius, speed, training=True,
+            preview_seconds, preview_min_seconds, radius, speed, training=True,
         )
         wait_for_space(session, "Конец тренировки. Начало основной фазы эксперимента")
         for index, plan in enumerate(plans[1:], start=2):
-            run_plan(session, plan, index, len(plans), preview_seconds, radius, speed)
+            run_plan(
+                session, plan, index, len(plans),
+                preview_seconds, preview_min_seconds, radius, speed,
+            )
         show_saving(session)
         save_edf(session, edf)
         saved = True

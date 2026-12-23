@@ -25,10 +25,11 @@ def check(code):
         raise RuntimeError(f"Ошибка EyeLink, код {code}")
 
 
-def load_config():
-    if not CONFIG_PATH.is_file():
-        raise FileNotFoundError(f"Нет конфигурации: {CONFIG_PATH}")
-    with CONFIG_PATH.open("r", encoding="utf-8") as file:
+def load_config(path=None):
+    config_path = CONFIG_PATH if path is None else Path(path)
+    if not config_path.is_file():
+        raise FileNotFoundError(f"Нет конфигурации: {config_path}")
+    with config_path.open("r", encoding="utf-8") as file:
         config = json.load(file)
     if not config.get("plans"):
         raise ValueError("В experiment_config.json должен быть хотя бы один план в поле plans")

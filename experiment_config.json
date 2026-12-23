@@ -1,5 +1,6 @@
 {
   "preview_seconds": 60,
+  "preview_min_seconds": 3,
   "view_radius_px": 70,
   "move_speed_px_s": 100,
   "plans": [
@@ -13,7 +14,7 @@
     {
       "image": "Планы эвакуации/Plan_2/Plan_2.jpg",
       "navigation_image": "Планы эвакуации/Plan_2/Plan_2_map.jpg",
-      "walkable_mask": "Планы эвакуации/Plan_2/Plan_2_mask.jpg",
+      "walkable_mask": "Планы эвакуации/Plan_2/Plan_2_mask.png",
       "bounds": [0.0, 0.0, 1.0, 1.0],
       "collision_radius_px": 2
     },
@@ -55,7 +56,7 @@
     {
       "image": "Планы эвакуации/Plan_8/Plan_8.jpg",
       "navigation_image": "Планы эвакуации/Plan_8/Plan_8_map.jpg",
-      "walkable_mask": "Планы эвакуации/Plan_8/Plan_8_mask.jpg",
+      "walkable_mask": "Планы эвакуации/Plan_8/Plan_8_mask.png",
       "bounds": [0.0, 0.0, 1.0, 1.0],
       "collision_radius_px": 2
     },

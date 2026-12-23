@@ -1,4 +1,5 @@
 import math
+from collections import deque
 
 import pygame as pg
 
@@ -56,7 +57,7 @@ class Plan:
     def _start_from_mask(self, mask_name):
         width, height = self.walkable_mask.get_size()
         starts = []
-        exits = 0
+        exits = []
         walls = bytearray(width * height)
         for y in range(height):
             row = y * width
@@ -65,21 +66,57 @@ class Plan:
                 if role == "start":
                     starts.append((x, y))
                 elif role == "exit":
-                    exits += 1
+                    exits.append((x, y))
                 elif role == "wall":
                     walls[row + x] = 1
         self._wall = walls
         self._wall_w = width
-        if exits == 0:
+        if not exits:
             raise ValueError(f"На маске {mask_name} нет зелёной зоны выхода")
         if not starts:
             raise ValueError(f"На маске {mask_name} нет синей точки старта")
         blobs = self._components(starts)
         if len(blobs) != 1:
             raise ValueError(f"На маске {mask_name} синих точек старта: {len(blobs)}")
+        self._exit_id = self._number_exits(exits, starts, walls, width, height)
         cx = sum(x for x, _ in starts) / len(starts)
         cy = sum(y for _, y in starts) / len(starts)
         return (cx / (width - 1), cy / (height - 1))
+
+    def _number_exits(self, exits, starts, walls, width, height):
+        groups = self._components(exits)
+        distance = [-1] * (width * height)
+        queue = deque()
+        for x, y in starts:
+            index = y * width + x
+            distance[index] = 0
+            queue.append((x, y))
+        while queue:
+            x, y = queue.popleft()
+            step = distance[y * width + x] + 1
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if not (0 <= nx < width and 0 <= ny < height):
+                    continue
+                index = ny * width + nx
+                if distance[index] >= 0 or walls[index]:
+                    continue
+                distance[index] = step
+                queue.append((nx, ny))
+
+        ranked = []
+        for group in groups:
+            reachable = [distance[y * width + x] for x, y in group if distance[y * width + x] >= 0]
+            path = min(reachable) if reachable else math.inf
+            top = min(y for _, y in group)
+            left = min(x for x, _ in group)
+            ranked.append((path, top, left, group))
+        ranked.sort(key=lambda item: (item[0], item[1], item[2]))
+
+        exit_id = [0] * (width * height)
+        for number, (*_, group) in enumerate(ranked, start=1):
+            for x, y in group:
+                exit_id[y * width + x] = number
+        return exit_id
 
     def sight_polygon(self, player, radius):
         """Screen points of the floor visible from the player. Walls block the view."""
@@ -140,21 +177,18 @@ class Plan:
         return sx, sy, ix, iy
 
     def exit_at(self, pos):
-        if self._touches_mask_exit(pos):
-            return 1
-        return None
-
-    def _touches_mask_exit(self, pos):
         radius = self.collision_radius
         offsets = [(0, 0), (radius, 0), (-radius, 0), (0, radius), (0, -radius)]
+        width = self._wall_w
         for ox, oy in offsets:
             point = (pos[0] + ox, pos[1] + oy)
             if not self.rect.collidepoint(int(point[0]), int(point[1])):
                 continue
             _, _, ix, iy = self.screen_to_source(point)
-            if self._mask_role(self.walkable_mask.get_at((ix, iy))) == "exit":
-                return True
-        return False
+            number = self._exit_id[iy * width + ix]
+            if number:
+                return number
+        return None
 
     def is_walkable(self, pos):
         center_u, center_v, _, _ = self.screen_to_source(pos)

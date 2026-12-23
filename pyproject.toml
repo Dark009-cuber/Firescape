@@ -4,5 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "pygame>=2.6.1",
-    "pylink>=0.3.3",
+    "pillow",
+    "sr-research-pylink==2.2.596.0",
+    "pygame-eyelink-coregraphics==2.2.596.0",
 ]
