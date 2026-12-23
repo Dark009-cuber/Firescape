@@ -99,7 +99,7 @@ def draw_navigation_frame(session, plan, player, radius):
     visible = plan.sight_polygon(player, radius)
     pg.draw.polygon(veil, (0, 0, 0, 0), visible)
     screen.blit(veil, (0, 0))
-    pg.draw.circle(screen, (255, 210, 40), (round(player[0]), round(player[1])), 5)
+    pg.draw.circle(screen, (0, 70, 255), (round(player[0]), round(player[1])), 5)
     pg.display.flip()
 
 

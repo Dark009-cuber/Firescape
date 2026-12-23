@@ -271,11 +271,11 @@ def play_map(screen, fonts, participant_id, index, plan):
         screen.fill("#111111")
         screen.blit(image, rect)
         if len(screen_points) >= 2:
-            pg.draw.lines(screen, (40, 170, 255), False, screen_points, 3)
+            pg.draw.lines(screen, (255, 140, 0), False, screen_points, 3)
         current = position_at(points, time_s)
         if current is not None:
             px, py = source_to_screen(rect, source_size, current)
-            pg.draw.circle(screen, (255, 210, 40), (round(px), round(py)), 7)
+            pg.draw.circle(screen, (0, 70, 255), (round(px), round(py)), 7)
 
         name = Path(plan.get("navigation_image", plan["image"])).stem.replace("_map", "")
         label = f"{participant_id} · {index}. {name}"
