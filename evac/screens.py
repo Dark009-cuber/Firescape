@@ -4,7 +4,13 @@ import time
 import pygame as pg
 
 from evac.config import check
-from evac.recording import drift_correct, start_trial_recording, stop_trial_recording
+from evac.recording import (
+    drift_correct,
+    set_host_backdrop,
+    show_drift_target,
+    start_trial_recording,
+    stop_trial_recording,
+)
 
 
 def handle_quit_events(events):
@@ -172,9 +178,17 @@ def run_plan(
         "Нажмите пробел, чтобы продолжить",
     )
 
-    drift_correct(session)
+    preview_backdrop = None
     if record:
-        start_trial_recording(session, plan, index, "FULL_MAP_PREVIEW_ON", "preview")
+        preview_backdrop = set_host_backdrop(session, plan, index, "preview")
+    drift_correct(session)
+    if session.eye is not None:
+        show_drift_target(session)
+    if record:
+        start_trial_recording(
+            session, plan, index, "FULL_MAP_PREVIEW_ON", "preview",
+            image_name=preview_backdrop,
+        )
         if training and session.eye is not None:
             check(session.eye.sendMessage("TRAINING"))
     try:

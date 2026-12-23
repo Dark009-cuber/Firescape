@@ -63,10 +63,22 @@ def drift_correct(session):
     session.eye.setOfflineMode()
 
 
-def start_trial_recording(session, plan, index, marker, phase):
+def show_drift_target(session):
+    """Redraw the EyeLink bull's-eye after drift correction clears the display."""
+    screen = session.screen
+    x = screen.get_width() // 2
+    y = screen.get_height() // 2
+    screen.fill((128, 128, 128))
+    pg.draw.circle(screen, (0, 0, 0), (x, y), 16)
+    pg.draw.circle(screen, (128, 128, 128), (x, y), 8)
+    pg.display.flip()
+
+
+def start_trial_recording(session, plan, index, marker, phase, image_name=None):
     if session.eye is None:
         return
-    image_name = set_host_backdrop(session, plan, index, phase)
+    if image_name is None:
+        image_name = set_host_backdrop(session, plan, index, phase)
     suffix = "PREVIEW" if phase == "preview" else "NAVIGATION"
     screen = session.screen
     check(session.eye.sendMessage(f"TRIALID {index}_{suffix}"))
